@@ -13,10 +13,13 @@ export default {
     try {
       update = await request.json();
     } catch (e) {
+      console.log("JSON parse failed:", e.message);
       return new Response("bad request", { status: 400 });
     }
 
-    ctx.waitUntil(handleUpdate(update, env));
+    console.log("Received update:", JSON.stringify(update));
+
+    await handleUpdate(update, env);
 
     return new Response("ok", { status: 200 });
   },
@@ -24,11 +27,20 @@ export default {
 
 async function handleUpdate(update, env) {
   const msg = update.message || update.channel_post;
-  if (!msg) return;
+  if (!msg) {
+    console.log("No message field in update, skipping");
+    return;
+  }
 
   const chatId = String(msg.chat && msg.chat.id);
-  if (chatId !== String(env.SOURCE_CHAT_ID)) return;
+  console.log("Message chat id:", chatId, "| Configured SOURCE_CHAT_ID:", env.SOURCE_CHAT_ID);
 
+  if (chatId !== String(env.SOURCE_CHAT_ID)) {
+    console.log("Chat id mismatch, skipping forward");
+    return;
+  }
+
+  console.log("Chat id matched, forwarding...");
   await copyMessage(env, msg);
 }
 
@@ -44,9 +56,12 @@ async function copyMessage(env, msg) {
     }),
   });
 
+  const result = await resp.text();
+  console.log("copyMessage result:", resp.status, result);
+
   if (!resp.ok) {
     const text = msg.text || msg.caption || "[非文本消息，无法复制]";
-    await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
+    const resp2 = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -54,6 +69,7 @@ async function copyMessage(env, msg) {
         text: text,
       }),
     });
+    const result2 = await resp2.text();
+    console.log("sendMessage fallback result:", resp2.status, result2);
   }
 }
-
